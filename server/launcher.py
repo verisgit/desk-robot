@@ -492,9 +492,16 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(r.status, r.getheader("Content-Type") or "application/json", data)
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:
+        if not isinstance(sys.exc_info()[1], ConnectionError):   # a page that left mid-reply isn't an error
+            super().handle_error(request, client_address)
+
+
 def main() -> None:
-    srv = ThreadingHTTPServer((BIND, PORT), Handler)
-    srv.daemon_threads = True
+    srv = Server((BIND, PORT), Handler)
     print(f"{config.ROBOT_NAME} dashboard: http://localhost:{PORT}/  (this computer only)")
     if os.environ.get("ROCKY_START_BRAIN") == "1":
         brain.start()
