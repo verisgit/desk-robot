@@ -270,6 +270,9 @@ Then start the dashboard, from the `server` folder:
 ```
 
 and open <http://localhost:8766/>. Press **Start server** to start the brain.
+
+If you have Node, `npm run dev` from the repo root does the same on any system
+(and stops a dashboard left running first); `npm test` runs the tests.
 From then on the dashboard's header controls it: **Restart** and **Stop**
 appear once it's running, and **Start server** again after you stop it. The
 dashboard itself keeps running while the brain is stopped, so you never need

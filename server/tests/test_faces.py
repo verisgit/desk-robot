@@ -27,7 +27,7 @@ class FacePackTests(unittest.TestCase):
             self.assertEqual(set(p["pack"]["emotions"]), set(faces.EMOTIONS), pid)
 
     def test_emotions_match_the_firmware(self):
-        src = (Path(__file__).resolve().parents[2] / "firmware" / "src" / "face.cpp").read_text()
+        src = (Path(__file__).resolve().parents[2] / "firmware" / "src" / "face.cpp").read_text(encoding="utf-8")
         names = re.search(r"kEmotionNames\[\] = \{(.*?)\};", src, re.S).group(1)
         self.assertEqual(re.findall(r'"(\w+)"', names), faces.EMOTIONS)
         self.assertEqual(config.EMOTIONS, faces.EMOTIONS)
