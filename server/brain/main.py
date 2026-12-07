@@ -130,18 +130,23 @@ async def send_to_robot(payload: dict) -> bool:
     return True
 
 
-def pick_mic_source() -> None:
+def wanted_mic_source(device_missing: bool = False) -> str:
     """auto: the robot's mic while it's connected, the Mac's otherwise. A computer input that isn't plugged in
-    counts as auto until it is (Ears has the system default open meanwhile)."""
-    if ears is None:
-        return
+    counts as auto until it is (the system default stands in meanwhile)."""
     mode = config.MIC_SOURCE
-    if mode == "mac" and ears.device_missing:
+    if mode == "mac" and device_missing:
         mode = "auto"
     if mode == "auto":
-        source = "robot" if robot_socket is not None else "mac"
-    else:
-        source = mode
+        return "robot" if robot_socket is not None else "mac"
+    return mode
+
+
+def pick_mic_source() -> None:
+    """Listen through the mic the settings and the robot's presence call for. Ears holds the computer's mic open
+    only while it's the one listened to."""
+    if ears is None:
+        return
+    source = wanted_mic_source(bool(ears.device_missing))
     if source != ears.source:
         ears.set_source(source)
         if source == "mac" and not ears.has_mac_mic:
@@ -1649,6 +1654,7 @@ async def start_listening() -> None:
                 on_speech_start=lambda: loop.call_soon_threadsafe(speech_began),
                 on_turn_end=lambda: loop.call_soon_threadsafe(turn_ended),
                 device=config.MIC_DEVICE,
+                source=wanted_mic_source(),   # so the computer's mic isn't opened at all if the robot's is used
             ),
         )
         mic = await loop.run_in_executor(None, ears.start)
@@ -1658,14 +1664,17 @@ async def start_listening() -> None:
         print("  check: mic plugged in? Is your terminal allowed to use the microphone (macOS:")
         print("  System Settings > Privacy & Security > Microphone)? MIC_DEVICE in server/.env?")
         return
-    if ears.mac_error:
+    if ears.source == "robot":
+        print(f"listening through the robot mic (this computer's mic stays off) — say \"hey {config.ROBOT_NAME}\"")
+    elif ears.mac_error:
         print(f"(Mac mic unavailable: {ears.mac_error})")
         print("  the robot's mic still works; for a Mac fallback check MIC_DEVICE in server/.env,")
         print("  plug the interface in, or allow the Terminal to use the microphone")
     else:
         print(f"listening on \"{mic}\" — say \"hey {config.ROBOT_NAME}\"")
     if ears.device_missing:
-        print(f"(\"{ears.device_missing}\" isn't plugged in: listening on the default input until it is)")
+        print(f"(\"{ears.device_missing}\" isn't plugged in: " + ("listening on the default input until it is)"
+              if ears.source == "mac" else "using the robot's mic until it is)"))
     pick_mic_source()
     await update_robot_mic()
 
