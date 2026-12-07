@@ -90,7 +90,7 @@ constexpr uint32_t TILT_REFRESH_MS = 0;
 constexpr uint32_t TILT_REFRESH_BURST_MS = 300;
 constexpr float TILT_MAX_SPEED = 160.0f;
 constexpr float TILT_ACCEL = 600.0f;
-constexpr float TILT_TRIM_DEG = 0.0f;   // tweak so the head sits level at 0
+constexpr float TILT_TRIM_DEG = -10.0f;   // tweak so the head sits level at 0
 constexpr bool TILT_INVERT = true;      // flip if `tilt 15` looks DOWN instead of up
 
 // First time on new hardware: try small moves (`pan 20`, `tilt 15`) before big

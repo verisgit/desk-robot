@@ -518,7 +518,7 @@ def _save_clip(pcm: bytes, text: str) -> None:
         path = os.path.join(d, f"{stamp}.wav")
         with wave.open(path, "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(SAMPLE_RATE); w.writeframes(pcm)
-        with open(path[:-4] + ".txt", "w") as f:
+        with open(path[:-4] + ".txt", "w", encoding="utf-8") as f:
             f.write(text + "\n")
         wavs = [f for f in os.listdir(d) if f.endswith(".wav")]
         old = sorted(wavs, key=lambda f: os.path.getmtime(os.path.join(d, f)))[:-30]

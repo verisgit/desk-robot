@@ -1,0 +1,12 @@
+{
+  "name": "desk-robot",
+  "private": true,
+  "description": "Shortcuts for running the brain server (Python, in server/). Nothing to install: no dependencies.",
+  "scripts": {
+    "dev": "node scripts/run-server.mjs launcher",
+    "start": "node scripts/run-server.mjs launcher",
+    "brain": "node scripts/run-server.mjs brain",
+    "test": "node scripts/run-server.mjs test",
+    "check": "npm run test"
+  }
+}

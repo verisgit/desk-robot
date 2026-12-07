@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -254,10 +255,15 @@ class Eyes:
                         self.wfile.write(frame)
                         self.wfile.write(b"\r\n")
                         self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError):
+                except ConnectionError:   # the viewer left (closed tab, reload); Windows says "aborted", not "reset"
                     pass
 
-        server = ThreadingHTTPServer((bind, port), Handler)
+        class Server(ThreadingHTTPServer):
+            def handle_error(self, request, client_address) -> None:
+                if not isinstance(sys.exc_info()[1], ConnectionError):   # a viewer that left mid-reply isn't an error
+                    super().handle_error(request, client_address)
+
+        server = Server((bind, port), Handler)
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
 

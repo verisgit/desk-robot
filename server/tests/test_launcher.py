@@ -74,5 +74,62 @@ class RestartTests(unittest.TestCase):
         self.assertEqual(len(FakeProc.started), 1)
 
 
+class PageTests(unittest.TestCase):
+    """The dashboard page is UTF-8. Read with the computer's own encoding (cp1252 on Windows) it failed to decode
+    and every request for the page died with a traceback."""
+
+    def test_the_page_is_served_whatever_the_computers_encoding(self):
+        import http.client
+        import io
+
+        real_open = io.open
+
+        def cp1252_by_default(file, mode="r", buffering=-1, encoding=None, *args, **kwargs):
+            if "b" not in mode and encoding is None:
+                encoding = "cp1252"       # what Windows gives a text file opened without one
+            return real_open(file, mode, buffering, encoding, *args, **kwargs)
+
+        srv = launcher.ThreadingHTTPServer(("127.0.0.1", 0), launcher.Handler)
+        self.addCleanup(srv.server_close)
+        threading.Thread(target=srv.handle_request, daemon=True).start()
+        with mock.patch("io.open", cp1252_by_default), mock.patch.object(launcher, "active_name", lambda: "Rocky"), \
+                mock.patch("sys.stderr", io.StringIO()):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+            try:
+                c.request("GET", "/")
+                r = c.getresponse()
+                body = r.read()
+            except (OSError, http.client.HTTPException) as e:
+                self.fail(f"the page request died: {e!r}")
+            finally:
+                c.close()
+        self.assertEqual(r.status, 200)
+        self.assertEqual(body.decode("utf-8"),
+                         launcher.PAGE.read_text(encoding="utf-8").replace("{name}", "Rocky"))
+
+
+class DroppedConnectionTests(unittest.TestCase):
+    """A page that goes away mid-reply (closed tab, reload) is normal: no traceback for it. Windows reports it as
+    ConnectionAbortedError, which used to get through."""
+
+    def _stderr_of(self, exc):
+        import io
+        srv = launcher.Server(("127.0.0.1", 0), launcher.Handler)
+        self.addCleanup(srv.server_close)
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            try:
+                raise exc
+            except Exception:
+                srv.handle_error(None, ("127.0.0.1", 1))
+        return err.getvalue()
+
+    def test_a_dropped_connection_prints_nothing(self):
+        for exc in (ConnectionAbortedError(10053, "aborted"), ConnectionResetError(), BrokenPipeError()):
+            self.assertEqual(self._stderr_of(exc), "")
+
+    def test_a_real_error_is_still_shown(self):
+        self.assertIn("ValueError", self._stderr_of(ValueError("broken")))
+
+
 if __name__ == "__main__":
     unittest.main()
