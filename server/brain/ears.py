@@ -288,6 +288,7 @@ class Ears:
         on_speech_start: Callable[[], None] | None = None,
         device: int | str | None = None,
         on_turn_end: Callable[[], None] | None = None,
+        source: str = "mac",
     ) -> None:
         self.on_utterance = on_utterance
         self.on_turn_end = on_turn_end      # the moment a turn ends, before it's transcribed
@@ -297,7 +298,8 @@ class Ears:
         self.mac_error: str | None = None  # why the Mac mic could not be opened, if it couldn't
         self.device_missing: str | None = None  # the input asked for, when it isn't there (the default is open instead)
         self.muted = threading.Event()  # set while Rocky is talking (no echo cancel)
-        self.source = "mac"             # "mac" or "robot": whose audio is live
+        self.source = source            # "mac" or "robot": whose audio is live
+        self._device_lock = threading.RLock()   # opening / closing the computer mic, one at a time
         self.level = 0.0                # RMS of the latest live block (for `mic`)
         self._blocks: queue.Queue[np.ndarray | None] = queue.Queue()
         self._stream = None
@@ -307,8 +309,15 @@ class Ears:
         self.transcriber = Transcriber()
 
     def set_source(self, source: str) -> None:
-        """Switch between the Mac mic and the robot mic."""
-        self.source = source
+        """Switch between the Mac mic and the robot mic. The Mac's is only held open while it's the one listened
+        to: an open input keeps a Bluetooth headset in call mode (its battery, and phone-call sound) for nothing."""
+        with self._device_lock:
+            self.source = source
+            if source == "mac":
+                if self._stream is None:
+                    self._open_wanted()
+            else:
+                self._close()
 
     @property
     def speech_prob(self) -> float:
@@ -342,35 +351,51 @@ class Ears:
         self._blocks.put(block)
 
     def start(self) -> str:
-        """Start the worker and try to open the Mac mic. A missing Mac mic
-        (interface unplugged, wrong MIC_DEVICE) must not stop the robot's own
-        mic from working: it only means there is no Mac fallback, so the
-        failure is recorded in mac_error and start() still succeeds. If the
-        input asked for isn't there, the system default opens instead and
-        device_missing says which one was wanted."""
+        """Start the worker and, if the Mac mic is the one listened to, try
+        to open it. A missing Mac mic (interface unplugged, wrong MIC_DEVICE)
+        must not stop the robot's own mic from working: it only means there
+        is no Mac fallback, so the failure is recorded in mac_error and
+        start() still succeeds. If the input asked for isn't there, the
+        system default opens instead and device_missing says which one was
+        wanted. While the robot's mic is the one listened to, nothing is
+        opened: it's only checked that the input asked for is there."""
         self._worker = threading.Thread(target=self._run, daemon=True)
         self._worker.start()
-        self._open_wanted()
+        with self._device_lock:
+            self._open_wanted()
         return self.device_name
 
     def set_device(self, device: str | None) -> str:
         """Switch to another input on this computer (None = the system default), live."""
-        self.device = device
-        self._close()
-        try:
-            import sounddevice as sd
-            sd._terminate()   # PortAudio lists the devices once, when it starts: look again, for one plugged in since
-            sd._initialize()
-        except Exception:
-            pass
-        self._open_wanted()
+        with self._device_lock:
+            self.device = device
+            self._close()
+            try:
+                import sounddevice as sd
+                sd._terminate()   # PortAudio lists the devices once, when it starts: look again, for one plugged in since
+                sd._initialize()
+            except Exception:
+                pass
+            self._open_wanted()
         return self.device_name
 
     def _open_wanted(self) -> None:
         self.device_missing = None
+        if self.source != "mac":      # not listened to: leave it closed, only see whether the one asked for is there
+            if self.device is not None and not self._present(self.device):
+                self.device_missing = str(self.device)
+            return
         if not self._open(self.device) and self.device is not None:
             self.device_missing = str(self.device)
             self._open(None)
+
+    @staticmethod
+    def _present(device) -> bool:
+        try:
+            import sounddevice as sd
+            return int(sd.query_devices(device, "input")["max_input_channels"]) > 0
+        except Exception:
+            return False
 
     def _open(self, device) -> bool:
         stream = None
