@@ -114,10 +114,11 @@ class Brain:
             return "already running"
         if self.external():
             return "a brain started elsewhere is already running"
-        env = dict(LAUNCH_ENV, PYTHONUNBUFFERED="1")
+        env = dict(LAUNCH_ENV, PYTHONUNBUFFERED="1", PYTHONUTF8="1")   # UTF-8 output, also on Windows (cp1252 there)
         self.log("── launcher: starting the server ──")
         self.proc = subprocess.Popen(
             [brain_python(), "-u", "-m", "brain.main"], cwd=HERE, env=env, text=True, bufsize=1,
+            encoding="utf-8", errors="replace",
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.started_at = time.time()
         self.exit_code = None
@@ -214,7 +215,7 @@ def env_value(key: str) -> str:
     started in (exported in the shell); "" if neither has it."""
     found = ""
     try:
-        for line in config._ENV_FILE.read_text().splitlines():
+        for line in config._ENV_FILE.read_text(encoding="utf-8").splitlines():
             k, sep, v = line.partition("=")
             if sep and k.strip() == key:
                 found = v.strip().strip('"').strip("'")
@@ -323,7 +324,7 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(url.query)
         if url.path == "/":
             try:
-                page = PAGE.read_text().replace("{name}", active_name()).encode()
+                page = PAGE.read_text(encoding="utf-8").replace("{name}", active_name()).encode()
             except OSError as e:
                 return self._reply(500, "text/plain", f"dashboard page missing: {e}".encode())
             return self._reply(200, "text/html; charset=utf-8", page)
@@ -368,7 +369,8 @@ class Handler(BaseHTTPRequestHandler):
             # this computer's inputs, for the mic picker. Asked in a fresh process (the brain's Python, which has
             # sounddevice): PortAudio only looks for devices when it starts, so this also finds one just plugged in
             try:
-                out = subprocess.run([brain_python(), "-c", MIC_LIST], capture_output=True, text=True, timeout=15)
+                out = subprocess.run([brain_python(), "-X", "utf8", "-c", MIC_LIST], capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace", timeout=15)
                 return self._json(200, json.loads(out.stdout))
             except (OSError, subprocess.SubprocessError, ValueError) as e:
                 return self._json(200, {"mics": [], "error": f"couldn't list this computer's mics: {e}"})
