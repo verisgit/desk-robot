@@ -745,6 +745,9 @@ void setup() {
                  // (the brain sends `stream` and `mic` every time it connects).
                  mic.setStreaming(false);
                  camera.setStreaming(false, 10);
+                 // A line the brain was halfway through sending will never be finished: play out what arrived and stop.
+                 // Left speaking, he'd send no mic audio to the next session (loop() skips the mic while he talks).
+                 speaker.endSpeech();
                }
                if (!connected && screen == Screen::Face && !demoMode) handleCommand("sleep on");
                applyGlances();
