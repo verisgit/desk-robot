@@ -245,6 +245,9 @@ async def handle_robot(websocket: websockets.ServerConnection) -> None:
     robot_peer, robot_heard_at = peer, time.time()
     robot_fw = str(hello.get("fw", ""))
     print(f"robot connected! (fw {hello.get('fw', '?')}, {peer}{robot_health(hello)})")
+    # A line the last session never finished (it was stopped, or the link dropped, mid-sentence) leaves the robot
+    # waiting for the rest, and it sends no mic audio while it waits. End it; this does nothing if he wasn't speaking.
+    await send_to_robot({"type": "speak_end"})
     pick_mic_source()
     await update_robot_mic()
     await send_to_robot({"type": "stream", "on": True, "fps": config.CAMERA_FPS, "size": config.CAMERA_STREAM_SIZE})
@@ -1144,6 +1147,21 @@ class SpokenReply:
         robot_speak_done.clear()
         # bytes 0 = length unknown: the robot starts after 200 ms of buffer.
         await send_to_robot({"type": "speak_begin", "bytes": 0})
+        try:
+            total = await self._feed_robot(first)
+        finally:
+            # Always: between speak_begin and the end of the line the robot sends no mic audio, so a line cut
+            # short (the voice failed, the reply was cancelled, the server is stopping) with no speak_end left
+            # him deaf until the next thing he said.
+            with contextlib.suppress(Exception):
+                await send_to_robot({"type": "speak_end"})
+        try:
+            await asyncio.wait_for(robot_speak_done.wait(), timeout=total / 32000 + 5)
+        except asyncio.TimeoutError:
+            print("(robot never said it finished speaking)")
+
+    async def _feed_robot(self, first: bytes) -> int:
+        """Send the line's audio, paced to the speaker. Returns the bytes sent."""
         self.tl.mark("speaking")
         self.track.play_from(0, time.time() + self.ROBOT_START_LAG, 0)
         buf = bytearray()
@@ -1157,7 +1175,7 @@ class SpokenReply:
                 if ahead > ROBOT_AUDIO_AHEAD_S:
                     await asyncio.sleep(ahead - ROBOT_AUDIO_AHEAD_S)
                 if robot_socket is None:
-                    return
+                    return total
                 await robot_socket.send(b"\x01" + bytes(buf[:FRAME_BYTES]))
                 del buf[:FRAME_BYTES]
                 total += FRAME_BYTES
@@ -1167,11 +1185,7 @@ class SpokenReply:
             await robot_socket.send(b"\x01" + bytes(buf))
             total += len(buf)
             self.track.gave(total)
-        await send_to_robot({"type": "speak_end"})
-        try:
-            await asyncio.wait_for(robot_speak_done.wait(), timeout=total / 32000 + 5)
-        except asyncio.TimeoutError:
-            print("(robot never said it finished speaking)")
+        return total
 
     async def _play_mac(self, first: bytes) -> None:
         """No robot, or the voice set to the computer: play each sentence on the Mac as soon as it's complete."""
